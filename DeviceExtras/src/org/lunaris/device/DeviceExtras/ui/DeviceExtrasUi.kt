@@ -3,11 +3,9 @@
 package org.lunaris.device.DeviceExtras.ui
 
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,10 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -29,10 +25,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -79,27 +77,12 @@ private fun DeviceExtrasRoot(model: DeviceExtrasViewModel, appsOnly: Boolean, fi
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val back: () -> Unit = { if (appsOnly || page == "home") finish() else page = "home" }
-    BackHandler(enabled = page != "home", onBack = back)
     LaunchedEffect(model) {
         model.messages.collect { snackbar.showSnackbar(context.getString(it)) }
     }
     LaunchedEffect(page) { if (page == "apps") model.loadApps() }
-    val distance = with(LocalDensity.current) { 32.dp.roundToPx() } *
-        if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = page,
-            modifier = Modifier.fillMaxSize().clipToBounds(),
-            transitionSpec = {
-                val offset = if (targetState == "home") -distance else distance
-                (slideInHorizontally(motion.defaultSpatialSpec()) { offset } +
-                    fadeIn(motion.defaultEffectsSpec())) togetherWith
-                    (slideOutHorizontally(motion.defaultSpatialSpec()) { -offset } +
-                        fadeOut(motion.fastEffectsSpec())) using null
-            },
-            label = "deviceExtrasPage",
-        ) { destination ->
+        ExtrasPageTransition(page, canGoBack = !appsOnly && page != "home", onBack = { page = "home" }) { destination ->
             savedPages.SaveableStateProvider(destination) {
                 val pageBack: () -> Unit = { if (page == destination) back() }
                 when (destination) {
@@ -159,9 +142,8 @@ private fun DeviceExtrasHome(
                             stringResource(R.string.charging_switch_detail), state.chargingEnabled,
                             !state.saving && !state.loadFailed, onChange = model::setChargingEnabled,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ChargingProfiles(state, model::setChargingProfile)
-                        InfoNote(stringResource(R.string.charging_temperature_note))
                     }
                 }
                 if (state.thermalSupported) {
@@ -174,7 +156,7 @@ private fun DeviceExtrasHome(
                             state.thermalEnabled, !state.saving && !state.loadFailed, last = false,
                             onChange = model::setThermalEnabled,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(ExtrasSegmentedGap))
                         NavigationCard(
                             R.drawable.ic_thermal_apps, stringResource(R.string.thermal_limiter_apps_title),
                             if (state.selectedApps.isEmpty()) stringResource(R.string.thermal_limiter_apps_none)
@@ -182,7 +164,7 @@ private fun DeviceExtrasHome(
                                     state.selectedApps.size, state.selectedApps.size),
                             enabled = state.thermalEnabled && !state.saving && !state.loadFailed,
                         ) { navigate("apps") }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(ExtrasSegmentedGap))
                         NavigationCard(
                             R.drawable.ic_thermal_temp, stringResource(R.string.thermal_thresholds_title),
                             stringResource(R.string.thermal_thresholds_values, state.warm, state.high, state.critical),
@@ -218,23 +200,34 @@ private fun ChargingProfiles(state: DeviceExtrasState, select: (String) -> Unit)
     val icons = listOf(R.drawable.ic_charging_slow, R.drawable.ic_charging_mid, R.drawable.ic_charging_fast)
     val enabled = state.chargingEnabled && !state.saving && !state.loadFailed
     val motion = MaterialTheme.motionScheme
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        values.forEachIndexed { index, profile ->
-            val checked = state.chargingProfile == profile
-            val label = stringResource(labels[index])
-            val click = touchAction { select(profile) }
-            val weight by animateFloatAsState(if (checked) 1.12f else 0.94f,
-                MaterialTheme.motionScheme.defaultSpatialSpec(), label = "profileWidth")
-            val container by animateColorAsState(
-                if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                MaterialTheme.motionScheme.fastEffectsSpec(), label = "profileContainer")
-            val foreground by animateColorAsState(
-                if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                MaterialTheme.motionScheme.fastEffectsSpec(), label = "profileForeground")
-            Column(Modifier.weight(weight), horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(stringResource(R.string.charging_limiter_profile_title),
+        style = MaterialTheme.typography.titleSmallEmphasized,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() })
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val stacked = maxWidth / fontScale < 320.dp
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically) {
+            values.forEachIndexed { index, profile ->
+                val checked = state.chargingProfile == profile
+                val label = stringResource(labels[index])
+                val click = touchAction { select(profile) }
+                val container by animateColorAsState(
+                    if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    motion.fastEffectsSpec(), label = "profileContainer")
+                val foreground by animateColorAsState(
+                    if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    motion.fastEffectsSpec(), label = "profileForeground")
+                val profileLabel: @Composable () -> Unit = {
+                    Text(label,
+                        style = if (checked) MaterialTheme.typography.labelLargeEmphasized
+                            else MaterialTheme.typography.labelLarge,
+                        textAlign = TextAlign.Center)
+                }
                 ToggleButton(
                     checked = checked, onCheckedChange = { if (!checked) click() }, enabled = enabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).clearAndSetSemantics {
+                    modifier = Modifier.weight(1f).heightIn(min = if (stacked) 64.dp else 44.dp).clearAndSetSemantics {
                         role = Role.RadioButton
                         selected = checked
                         contentDescription = label
@@ -250,14 +243,21 @@ private fun ChargingProfiles(state: DeviceExtrasState, select: (String) -> Unit)
                         containerColor = container, contentColor = foreground,
                         checkedContainerColor = container, checkedContentColor = foreground,
                     ),
-                    contentPadding = PaddingValues(16.dp),
+                    elevation = null,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    Icon(painterResource(icons[index]), null, Modifier.size(28.dp))
+                    if (stacked) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(painterResource(icons[index]), null, Modifier.size(20.dp))
+                            profileLabel()
+                        }
+                    } else {
+                        Icon(painterResource(icons[index]), null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        profileLabel()
+                    }
                 }
-                Text(label, modifier = Modifier.padding(top = 10.dp).clearAndSetSemantics {},
-                    style = if (checked) MaterialTheme.typography.labelLargeEmphasized
-                        else MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
             }
         }
     }
@@ -267,14 +267,17 @@ private fun ChargingProfiles(state: DeviceExtrasState, select: (String) -> Unit)
             "fast" -> R.string.charging_profile_fast_detail
             else -> R.string.charging_profile_mid_detail
         }
-    AnimatedContent(
-        targetState = detail, label = "chargingProfileDetail",
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        transitionSpec = {
-            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-        },
-    ) { description ->
-        Text(stringResource(description), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    InfoCard(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+        AnimatedContent(
+            targetState = detail, label = "chargingProfileDetail",
+            transitionSpec = {
+                (fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 })
+                    .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                    .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
+            },
+        ) { description ->
+            Text(stringResource(description), style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(stringResource(R.string.charging_temperature_note), style = MaterialTheme.typography.bodySmall)
     }
 }
