@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,7 +74,7 @@ internal fun ExtrasListItem(
     checked: Boolean? = null,
     role: Role = Role.Button,
     leadingContent: @Composable () -> Unit,
-    supportingContent: @Composable () -> Unit,
+    supportingContent: (@Composable () -> Unit)? = null,
     trailingContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -123,13 +124,15 @@ internal fun ExtrasListItem(
             .clip(shape).then(action),
         shape = shape, color = container, contentColor = foreground,
     ) {
-        Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             leadingContent()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 content()
-                CompositionLocalProvider(LocalContentColor provides supporting) { supportingContent() }
+                if (supportingContent != null) {
+                    CompositionLocalProvider(LocalContentColor provides supporting) { supportingContent() }
+                }
             }
             CompositionLocalProvider(LocalContentColor provides supporting) { trailingContent() }
         }
@@ -222,11 +225,16 @@ internal fun ExtrasScaffold(
 }
 
 @Composable
-internal fun SectionHeading(title: String, temperature: Float? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp),
+internal fun SectionHeading(
+    title: String,
+    temperature: Float? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLargeEmphasized,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).semantics { heading() })
         if (temperature != null) {
             val description = stringResource(R.string.device_battery_temperature_description, temperature)
@@ -241,10 +249,11 @@ internal fun SectionHeading(title: String, temperature: Float? = null) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(painterResource(R.drawable.ic_thermal_temp), null, Modifier.size(16.dp))
                     Text(stringResource(R.string.device_temperature_value, temperature),
-                        style = MaterialTheme.typography.labelLargeEmphasized)
+                        style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
+        action?.invoke()
     }
 }
 
@@ -254,10 +263,10 @@ internal fun SettingIcon(@DrawableRes icon: Int, enabled: Boolean = true) {
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (enabled) 1f else 0.38f),
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (enabled) 1f else 0.38f),
-        modifier = Modifier.size(40.dp),
+        modifier = Modifier.size(32.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp))
+            Icon(painterResource(icon), null, Modifier.size(20.dp))
         }
     }
 }
@@ -266,7 +275,7 @@ internal fun SettingIcon(@DrawableRes icon: Int, enabled: Boolean = true) {
 internal fun SwitchCard(
     @DrawableRes icon: Int,
     title: String,
-    detail: String,
+    detail: String?,
     checked: Boolean,
     enabled: Boolean,
     first: Boolean = true,
@@ -278,7 +287,9 @@ internal fun SwitchCard(
         onClick = toggle, enabled = enabled, first = first, last = last,
         checked = checked, role = Role.Switch,
         leadingContent = { SettingIcon(icon, enabled) },
-        supportingContent = { Text(detail, style = MaterialTheme.typography.bodyMedium) },
+        supportingContent = detail?.let { text ->
+            { Text(text, style = MaterialTheme.typography.bodySmall) }
+        },
         trailingContent = {
             Switch(
                 checked = checked, enabled = enabled, onCheckedChange = null,
@@ -292,7 +303,7 @@ internal fun SwitchCard(
             )
         },
     ) {
-        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+        Text(title, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -306,31 +317,24 @@ internal fun NavigationCard(
     last: Boolean = false,
     onClick: () -> Unit,
 ) {
-    ExtrasListItem(
-        onClick = touchAction(onClick), enabled = enabled, first = first, last = last,
-        leadingContent = { SettingIcon(icon, enabled) },
-        supportingContent = { Text(detail, style = MaterialTheme.typography.bodyMedium) },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-    }
-}
-
-@Composable
-internal fun InfoCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.Info, null, Modifier.padding(top = 2.dp).size(20.dp),
-                tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inlineDetail = maxWidth / fontScale >= 340.dp
+        ExtrasListItem(
+            onClick = touchAction(onClick), enabled = enabled, first = first, last = last,
+            leadingContent = { SettingIcon(icon, enabled) },
+            supportingContent = if (inlineDetail) null else {
+                { Text(detail, style = MaterialTheme.typography.bodySmall) }
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (inlineDetail) Text(detail, style = MaterialTheme.typography.bodySmall)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+            },
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

@@ -9,7 +9,11 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,15 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -107,8 +108,8 @@ private fun DeviceExtrasHome(
     navigate: (String) -> Unit,
 ) {
     val scroll = rememberLazyListState()
-    ExtrasScaffold(stringResource(R.string.device_title), back,
-        subtitle = stringResource(R.string.device_home_subtitle), large = true) { padding ->
+    var showChargingInfo by rememberSaveable { mutableStateOf(false) }
+    ExtrasScaffold(stringResource(R.string.device_title), back) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             contentAlignment = Alignment.TopCenter) {
             LazyColumn(
@@ -136,41 +137,54 @@ private fun DeviceExtrasHome(
                 }
                 if (state.chargingSupported) {
                     item {
-                        SectionHeading(stringResource(R.string.charging_title), state.temperature)
-                        SwitchCard(
-                            R.drawable.ic_charging, stringResource(R.string.charging_limiter_title),
-                            stringResource(R.string.charging_switch_detail), state.chargingEnabled,
-                            !state.saving && !state.loadFailed, onChange = model::setChargingEnabled,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        ChargingProfiles(state, model::setChargingProfile)
+                        SectionHeading(stringResource(R.string.charging_title), state.temperature) {
+                            IconButton(
+                                onClick = touchAction { showChargingInfo = true },
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(Icons.Default.Info, stringResource(R.string.charging_info_title),
+                                    Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column {
+                                SwitchCard(
+                                    R.drawable.ic_charging, stringResource(R.string.charging_limiter_title),
+                                    null, state.chargingEnabled, !state.saving && !state.loadFailed,
+                                    last = false, onChange = model::setChargingEnabled,
+                                )
+                                ChargingProfiles(state, model::setChargingProfile,
+                                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+                            }
+                        }
                     }
                 }
                 if (state.thermalSupported) {
                     item {
                         SectionHeading(stringResource(R.string.thermal_title))
                         SwitchCard(
-                            R.drawable.ic_thermal, stringResource(R.string.thermal_limiter_title),
-                            if (state.thermalEnabled) state.thermalStatus
-                                else stringResource(R.string.thermal_switch_detail),
+                            R.drawable.ic_thermal, stringResource(R.string.thermal_control_title),
+                            state.thermalStatus.takeIf { state.thermalEnabled },
                             state.thermalEnabled, !state.saving && !state.loadFailed, last = false,
                             onChange = model::setThermalEnabled,
                         )
                         Spacer(Modifier.height(ExtrasSegmentedGap))
                         NavigationCard(
-                            R.drawable.ic_thermal_apps, stringResource(R.string.thermal_limiter_apps_title),
-                            if (state.selectedApps.isEmpty()) stringResource(R.string.thermal_limiter_apps_none)
-                                else pluralStringResource(R.plurals.thermal_limiter_apps_selected,
-                                    state.selectedApps.size, state.selectedApps.size),
+                            R.drawable.ic_thermal_apps, stringResource(R.string.thermal_apps_short_title),
+                            pluralStringResource(R.plurals.thermal_apps_count,
+                                state.selectedApps.size, state.selectedApps.size),
                             enabled = state.thermalEnabled && !state.saving && !state.loadFailed,
                         ) { navigate("apps") }
                         Spacer(Modifier.height(ExtrasSegmentedGap))
                         NavigationCard(
-                            R.drawable.ic_thermal_temp, stringResource(R.string.thermal_thresholds_title),
+                            R.drawable.ic_thermal_temp, stringResource(R.string.thermal_thresholds_short_title),
                             stringResource(R.string.thermal_thresholds_values, state.warm, state.high, state.critical),
                             enabled = state.thermalEnabled && !state.saving && !state.loadFailed, last = true,
                         ) { navigate("thresholds") }
-                        Spacer(Modifier.height(12.dp))
                     }
                 }
                 if (state.otgSupported) {
@@ -178,7 +192,7 @@ private fun DeviceExtrasHome(
                         SectionHeading(stringResource(R.string.usb_title))
                         SwitchCard(
                             R.drawable.ic_otg_mode, stringResource(R.string.otg_mode_title),
-                            stringResource(R.string.otg_mode_summary), state.otgEnabled,
+                            null, state.otgEnabled,
                             !state.saving && !state.loadFailed,
                             onChange = model::setOtgEnabled,
                         )
@@ -191,93 +205,92 @@ private fun DeviceExtrasHome(
             }
         }
     }
+    if (showChargingInfo && state.chargingSupported) {
+        ChargingInfoDialog(state.chargingEnabled) { showChargingInfo = false }
+    }
 }
 
 @Composable
-private fun ChargingProfiles(state: DeviceExtrasState, select: (String) -> Unit) {
+private fun ChargingProfiles(
+    state: DeviceExtrasState,
+    select: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val values = listOf("slow", "mid", "fast")
     val labels = listOf(R.string.charging_profile_slow, R.string.charging_profile_mid, R.string.charging_profile_fast)
-    val icons = listOf(R.drawable.ic_charging_slow, R.drawable.ic_charging_mid, R.drawable.ic_charging_fast)
     val enabled = state.chargingEnabled && !state.saving && !state.loadFailed
     val motion = MaterialTheme.motionScheme
-    Text(stringResource(R.string.charging_limiter_profile_title),
-        style = MaterialTheme.typography.titleSmallEmphasized,
-        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() })
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        val stacked = maxWidth / fontScale < 320.dp
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            verticalAlignment = Alignment.CenterVertically) {
-            values.forEachIndexed { index, profile ->
-                val checked = state.chargingProfile == profile
-                val label = stringResource(labels[index])
-                val click = touchAction { select(profile) }
-                val container by animateColorAsState(
-                    if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    motion.fastEffectsSpec(), label = "profileContainer")
-                val foreground by animateColorAsState(
-                    if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    motion.fastEffectsSpec(), label = "profileForeground")
-                val profileLabel: @Composable () -> Unit = {
-                    Text(label,
-                        style = if (checked) MaterialTheme.typography.labelLargeEmphasized
-                            else MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center)
-                }
-                ToggleButton(
-                    checked = checked, onCheckedChange = { if (!checked) click() }, enabled = enabled,
-                    modifier = Modifier.weight(1f).heightIn(min = if (stacked) 64.dp else 44.dp).clearAndSetSemantics {
-                        role = Role.RadioButton
-                        selected = checked
-                        contentDescription = label
-                        if (!enabled) disabled()
-                        else onClick { if (!checked) click(); true }
-                    },
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        values.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = container, contentColor = foreground,
-                        checkedContainerColor = container, checkedContentColor = foreground,
-                    ),
-                    elevation = null,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    if (stacked) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(painterResource(icons[index]), null, Modifier.size(20.dp))
-                            profileLabel()
-                        }
-                    } else {
-                        Icon(painterResource(icons[index]), null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        profileLabel()
-                    }
-                }
+    val groupLabel = stringResource(R.string.charging_limiter_profile_title)
+    Row(modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = groupLabel },
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalAlignment = Alignment.CenterVertically) {
+        values.forEachIndexed { index, profile ->
+            val checked = state.chargingProfile == profile
+            val label = stringResource(labels[index])
+            val click = touchAction { select(profile) }
+            val container by animateColorAsState(
+                if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                motion.fastEffectsSpec(), label = "profileContainer")
+            val foreground by animateColorAsState(
+                if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                motion.fastEffectsSpec(), label = "profileForeground")
+            ToggleButton(
+                checked = checked, onCheckedChange = { if (!checked) click() }, enabled = enabled,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clearAndSetSemantics {
+                    role = Role.RadioButton
+                    selected = checked
+                    contentDescription = label
+                    if (!enabled) disabled()
+                    else onClick { if (!checked) click(); true }
+                },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    values.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                colors = ToggleButtonDefaults.toggleButtonColors(
+                    containerColor = container, contentColor = foreground,
+                    checkedContainerColor = container, checkedContentColor = foreground,
+                ),
+                elevation = null,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(label,
+                    style = if (checked) MaterialTheme.typography.labelLargeEmphasized
+                        else MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center)
             }
         }
     }
-    val detail = if (!state.chargingEnabled) R.string.charging_profiles_disabled
-        else when (state.chargingProfile) {
-            "slow" -> R.string.charging_profile_slow_detail
-            "fast" -> R.string.charging_profile_fast_detail
-            else -> R.string.charging_profile_mid_detail
-        }
-    InfoCard(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-        AnimatedContent(
-            targetState = detail, label = "chargingProfileDetail",
-            transitionSpec = {
-                (fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 })
-                    .togetherWith(fadeOut(motion.fastEffectsSpec()))
-                    .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
-            },
-        ) { description ->
-            Text(stringResource(description), style = MaterialTheme.typography.bodyMedium)
-        }
-        Text(stringResource(R.string.charging_temperature_note), style = MaterialTheme.typography.bodySmall)
-    }
+}
+
+@Composable
+private fun ChargingInfoDialog(chargingEnabled: Boolean, dismiss: () -> Unit) {
+    val profiles = listOf(
+        R.string.charging_profile_slow to R.string.charging_profile_slow_detail,
+        R.string.charging_profile_mid to R.string.charging_profile_mid_detail,
+        R.string.charging_profile_fast to R.string.charging_profile_fast_detail,
+    )
+    AlertDialog(
+        onDismissRequest = dismiss,
+        icon = { Icon(Icons.Default.Info, null) },
+        title = { Text(stringResource(R.string.charging_info_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(stringResource(R.string.charging_switch_detail))
+                profiles.forEach { (label, detail) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(detail))
+                    }
+                }
+                if (!chargingEnabled) Text(stringResource(R.string.charging_profiles_disabled))
+                Text(stringResource(R.string.charging_temperature_note))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = touchAction(dismiss)) { Text(stringResource(R.string.device_done)) }
+        },
+    )
 }
